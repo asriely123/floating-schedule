@@ -628,21 +628,21 @@ async function saveSettings() {
   s.opacity = +$('#set-opacity').value;
   s.showWeekend = !!draft.showWeekend;
   s.autoStart = $('#set-autostart').checked || false;
-  // 节次时间与每天课数对齐（不足补空、多余截断）
-  s.periodTimes = draft.times.slice(0, s.periodsPerDay);
+  // 调小每天课数只隐藏：不足补空，已配置的节次时间保留在数据里
+  s.periodTimes = draft.times.slice();
   while (s.periodTimes.length < s.periodsPerDay) s.periodTimes.push({ start: '', end: '' });
-  // 旧周数据按行补齐/截断
-  const timeError = validatePeriodTimes(s.periodTimes);
+  // 只校验当前可见节次；被隐藏的时间不参与校验，也不会因调小设置而丢失
+  const timeError = validatePeriodTimes(s.periodTimes.slice(0, s.periodsPerDay));
   if (timeError) {
     setSettingsError('#time-error', '节次时间有误', new Error(timeError));
     return;
   }
+  // 调小每天课数只隐藏：补齐可见行，不截断已录入的课程
   for (const w of Object.keys(next.weeks)) {
     for (let d = 0; d < DAY_NAMES.length; d++) {
       const arr = next.weeks[w]?.[d];
       if (!arr) continue;
-      next.weeks[w][d] = arr.slice(0, s.periodsPerDay);
-      while (next.weeks[w][d].length < s.periodsPerDay) next.weeks[w][d].push('');
+      while (arr.length < s.periodsPerDay) arr.push('');
     }
   }
   if (viewWeek > s.weekCount) next.viewWeek = s.weekCount;

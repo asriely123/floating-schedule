@@ -26,6 +26,9 @@ for (const stream of [process.stdout, process.stderr]) {
 
 const GAP = 24; // 距工作区右下角边距
 const MIN_W = 460, MIN_H = 320, DEF_W = 640, DEF_H = 480;
+// 界面可配置的最大范围：数据层在此范围内一律保留，只有更靠后的内容才在归一化时丢弃。
+const MIN_PERIODS_PER_DAY = 4, MAX_PERIODS_PER_DAY = 14;
+const MIN_WEEK_COUNT = 1, MAX_WEEK_COUNT = 30;
 
 const DEFAULT_DATA = {
   version: 1,
@@ -135,10 +138,12 @@ function normalizeStore(raw) {
   const def = defaultData();
   const source = isPlainObject(raw) ? raw : {};
   const sourceSettings = isPlainObject(source.settings) ? source.settings : {};
-  const periodsPerDay = clampInteger(sourceSettings.periodsPerDay, def.settings.periodsPerDay, 4, 14);
-  const weekCount = clampInteger(sourceSettings.weekCount, def.settings.weekCount, 1, 30);
+  const periodsPerDay = clampInteger(sourceSettings.periodsPerDay, def.settings.periodsPerDay, MIN_PERIODS_PER_DAY, MAX_PERIODS_PER_DAY);
+  const weekCount = clampInteger(sourceSettings.weekCount, def.settings.weekCount, MIN_WEEK_COUNT, MAX_WEEK_COUNT);
   const sourceTimes = Array.isArray(sourceSettings.periodTimes) ? sourceSettings.periodTimes : [];
-  const periodTimes = Array.from({ length: periodsPerDay }, (_, index) => {
+  // 调小「每天课数」只隐藏：超出的节次时间保留在数据里，重新调大后原时间仍在。
+  const periodTimeCount = Math.min(Math.max(sourceTimes.length, periodsPerDay), MAX_PERIODS_PER_DAY);
+  const periodTimes = Array.from({ length: periodTimeCount }, (_, index) => {
     const hasSourceItem = isPlainObject(sourceTimes[index]);
     const item = hasSourceItem ? sourceTimes[index] : {};
     return {
@@ -178,7 +183,8 @@ function normalizeStore(raw) {
   if (Number.isInteger(viewWeek) && viewWeek >= 1 && viewWeek <= weekCount) normalized.viewWeek = viewWeek;
 
   const sourceWeeks = isPlainObject(source.weeks) ? source.weeks : {};
-  for (let week = 1; week <= weekCount; week++) {
+  // 调小「总周数」只隐藏：保留到界面可配置的第 30 周，重新调大后课程原样回来。
+  for (let week = 1; week <= MAX_WEEK_COUNT; week++) {
     const sourceWeek = isPlainObject(sourceWeeks[week]) ? sourceWeeks[week] : null;
     if (!sourceWeek) continue;
     const days = {};
@@ -186,7 +192,8 @@ function normalizeStore(raw) {
       // 工作日沿用既有完整骨架；周末仅在源数据存在时保留，避免旧课表无意义写入空数组。
       if (day >= 5 && !Array.isArray(sourceWeek[day])) continue;
       const sourceDay = Array.isArray(sourceWeek[day]) ? sourceWeek[day] : [];
-      days[day] = Array.from({ length: periodsPerDay }, (_, period) => {
+      const periodCount = Math.min(Math.max(sourceDay.length, periodsPerDay), MAX_PERIODS_PER_DAY);
+      days[day] = Array.from({ length: periodCount }, (_, period) => {
         const value = sourceDay[period];
         return typeof value === 'string' ? value : '';
       });
@@ -327,11 +334,51 @@ function runStoreSelfCheck() {
       viewWeek: 2,
     });
     const windowPreserved = JSON.stringify(rendererSaved.window) === JSON.stringify(authoritativeWindow);
-    if (!normalized || !backupRecovered || !backupPreserved || !windowPreserved) {
-      throw new Error('数据归一化、备份恢复或有效备份保留断言失败');
+
+    // 调小「每天课数」「总周数」只隐藏：越界课程与节次时间必须留到重新调大。
+    const beforeShrink = normalizeStore({
+      settings: {
+        periodsPerDay: 9,
+        weekCount: 5,
+        periodTimes: Array.from({ length: 9 }, (_, index) => ({
+          start: `${String(index + 8).padStart(2, '0')}:00`,
+          end: `${String(index + 8).padStart(2, '0')}:45`,
+        })),
+      },
+      weeks: {
+        1: { 0: ['一', '二', '三', '四', '五', '六', '七', '八', '九'] },
+        4: { 0: ['第四周'] },
+        5: { 0: ['第五周'] },
+      },
+    });
+    const afterShrink = normalizeStore({
+      ...beforeShrink,
+      settings: { ...beforeShrink.settings, periodsPerDay: 4, weekCount: 2 },
+    });
+    const hardCapped = normalizeStore({
+      settings: { periodsPerDay: 14, weekCount: 30 },
+      weeks: {
+        30: { 0: Array.from({ length: 20 }, (_, index) => `第${index + 1}节`) },
+        31: { 0: ['界面无法配置的越界周'] },
+      },
+    });
+    const retained = afterShrink.settings.periodsPerDay === 4 &&
+      afterShrink.settings.weekCount === 2 &&
+      afterShrink.settings.periodTimes.length === 9 &&
+      afterShrink.settings.periodTimes[8].start === '16:00' &&
+      afterShrink.weeks[1][0].length === 9 &&
+      afterShrink.weeks[1][0][8] === '九' &&
+      afterShrink.weeks[4]?.[0]?.[0] === '第四周' &&
+      afterShrink.weeks[5]?.[0]?.[0] === '第五周' &&
+      hardCapped.weeks[30][0].length === 14 &&
+      hardCapped.weeks[30][0][13] === '第14节' &&
+      !Object.hasOwn(hardCapped.weeks, 31);
+    if (!normalized || !backupRecovered || !backupPreserved || !windowPreserved || !retained) {
+      throw new Error('数据归一化、备份恢复、有效备份保留或缩减设置数据保留断言失败');
     }
     logMain('[STORE-E2E] PASS weekend-data-compatibility');
     logMain('[STORE-E2E] PASS normalize-and-backup-recovery');
+    logMain('[STORE-E2E] PASS shrink-keeps-hidden-data');
   } finally {
     resolvedDataDir = originalDataDir;
     fs.rmSync(testDir, { recursive: true, force: true });
@@ -528,6 +575,7 @@ async function runShotSelfCheck() {
           await runPhase4E2E();
           if (testFlag('SCHEDULE_FAILURE_E2E')) await runFailureE2E();
           if (testFlag('SCHEDULE_TEST_MIN_VIEWPORT')) await runLayoutE2E();
+          await runRetentionE2E();
           await runSecurityE2E();
           if (e2eFailures.length) throw new Error(`E2E 失败 ${e2eFailures.length} 项：${e2eFailures.join('；')}`);
         }
@@ -1430,6 +1478,154 @@ async function runLayoutE2E() {
   } catch (error) {
     errorMain('[E2E-LAYOUT] failed:', error);
     e2eFailures.push(`E2E-LAYOUT/exception:${error.message}`);
+  }
+}
+
+/* ---- 数据保留 E2E：调小每天课数 / 总周数只隐藏，不删除已录入内容 ---- */
+
+async function runRetentionE2E() {
+  const js = (code) => win.webContents.executeJavaScript(code).catch((error) => {
+    const snippet = String(code).replace(/\s+/g, ' ').trim().slice(0, 80);
+    throw new Error(`渲染层脚本执行失败：${snippet} → ${error.message}`);
+  });
+  const log = (name, ok, detail) => recordE2E('E2E-RETAIN', name, ok, detail);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const waitFor = async (code, timeout = 2500) => {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      if (await js(code)) return true;
+      await wait(30);
+    }
+    return false;
+  };
+  const openSettings = async () => {
+    await js(`document.getElementById('btn-settings').click()`);
+    return waitFor(`!document.getElementById('settings-overlay').hidden &&
+      !document.getElementById('btn-settings-save').disabled`);
+  };
+  // 只关闭已有草稿：打开设置 → 执行输入脚本 → 保存；返回是否成功关闭面板。
+  const saveDraft = async (setupCode) => {
+    if (!(await openSettings())) return false;
+    await js(setupCode);
+    await js(`document.getElementById('btn-settings-save').click()`);
+    const closed = await waitFor(`document.getElementById('settings-overlay').hidden`);
+    if (!closed) await js(`document.getElementById('btn-settings-cancel').click()`);
+    return closed;
+  };
+  const editCell = async (selector, text) => {
+    await js(`document.querySelector(${JSON.stringify(selector)})
+      .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    if (!(await waitFor(`document.activeElement?.classList.contains('cell-editor')`))) return false;
+    await js(`(() => {
+      const editor = document.querySelector('.cell-editor');
+      editor.value = ${JSON.stringify(text)};
+      editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    })()`);
+    return waitFor(`document.querySelector(${JSON.stringify(selector)})?.textContent === ${JSON.stringify(text)}`);
+  };
+  const viewWeekNumber = async () => {
+    const label = await js(`document.getElementById('week-label').textContent`);
+    const matched = String(label).match(/第 (\d+) 周/);
+    if (!matched) throw new Error(`周标签不可识别：${JSON.stringify(label)}`);
+    return +matched[1];
+  };
+  const goToWeek = async (target) => {
+    for (let i = 0; i < 40; i++) {
+      if ((await viewWeekNumber()) === target) return true;
+      const buttonId = (await viewWeekNumber()) < target ? 'btn-next' : 'btn-prev';
+      if (await js(`document.getElementById(${JSON.stringify(buttonId)}).disabled`)) return false;
+      await js(`document.getElementById(${JSON.stringify(buttonId)}).click()`);
+      await wait(80);
+    }
+    return (await viewWeekNumber()) === target;
+  };
+  try {
+    await waitFor(`!document.getElementById('btn-settings').disabled`);
+    const originalPeriods = loadStore().settings.periodsPerDay;
+
+    // 1) 每天课数：调到 5 节并写入标记课程 → 调到 4 节隐藏 → 恢复原值
+    if (!(await saveDraft(`(() => {
+      const periods = document.getElementById('set-periods');
+      periods.value = '5';
+      periods.dispatchEvent(new Event('change', { bubbles: true }));
+      const times = document.querySelectorAll('#set-times .time-row input[type="time"]');
+      times[8].value = '11:40';
+      times[8].dispatchEvent(new Event('change', { bubbles: true }));
+      times[9].value = '12:25';
+      times[9].dispatchEvent(new Event('change', { bubbles: true }));
+    })()`))) throw new Error('无法把每天课数改为 5');
+    const shownWeek = await viewWeekNumber();
+    const periodMarker = '第 5 节保留课程';
+    const periodEdited = await editCell('.cell[data-day="0"][data-period="4"]', periodMarker);
+    const timeBeforeShrink = loadStore().settings.periodTimes[4]?.start || '';
+    if (!(await saveDraft(`(() => {
+      const periods = document.getElementById('set-periods');
+      periods.value = '4';
+      periods.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`))) throw new Error('无法把每天课数改为 4');
+    const shrunkStore = loadStore();
+    log('periods-shrink-keeps-course', periodEdited &&
+      shrunkStore.settings.periodsPerDay === 4 &&
+      shrunkStore.weeks[shownWeek]?.[0]?.[4] === periodMarker,
+    JSON.stringify({ periodEdited, periods: shrunkStore.settings.periodsPerDay, course: shrunkStore.weeks[shownWeek]?.[0]?.[4] }));
+    log('periods-shrink-keeps-time', timeBeforeShrink === '11:40' &&
+      shrunkStore.settings.periodTimes.length >= 5 &&
+      shrunkStore.settings.periodTimes[4]?.start === timeBeforeShrink,
+    JSON.stringify({ before: timeBeforeShrink, after: shrunkStore.settings.periodTimes[4]?.start, length: shrunkStore.settings.periodTimes.length }));
+    log('periods-shrink-hides-row', await js(`
+      document.querySelectorAll('.cell-row').length === 4 &&
+      !document.querySelector('.cell[data-period="4"]')
+    `));
+    if (!(await saveDraft(`(() => {
+      const periods = document.getElementById('set-periods');
+      periods.value = '${originalPeriods}';
+      periods.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`))) throw new Error('无法恢复每天课数');
+    if (!(await openSettings())) throw new Error('无法重新打开设置');
+    const restoredTime = await js(`
+      document.querySelectorAll('#set-times .time-row input[type="time"]')[8]?.value || ''
+    `);
+    await js(`document.getElementById('btn-settings-cancel').click()`);
+    const restoredCourse = await js(
+      `document.querySelector('.cell[data-day="0"][data-period="4"]')?.textContent`
+    );
+    log('periods-restore-shows-course',
+      restoredCourse === periodMarker &&
+      restoredTime === '11:40' &&
+      (await js(`document.querySelectorAll('.cell-row').length === ${originalPeriods}`)),
+    JSON.stringify({ course: restoredCourse, time: restoredTime }));
+
+    // 2) 总周数：拉到第 2 周写入标记课程，调成 1 周后隐藏，第 2 周课程仍在
+    const originalWeekCount = loadStore().settings.weekCount;
+    if (!(await saveDraft(`(() => {
+      const weeks = document.getElementById('set-weeks');
+      weeks.value = '2';
+    })()`))) throw new Error('无法把总周数改为 2');
+    if (!(await goToWeek(2))) throw new Error('无法切换到第 2 周');
+    const weekMarker = '第 2 周保留课程';
+    const weekEdited = await editCell('.cell[data-day="0"][data-period="0"]', weekMarker);
+    if (!(await saveDraft(`(() => {
+      const weeks = document.getElementById('set-weeks');
+      weeks.value = '1';
+    })()`))) throw new Error('无法把总周数改为 1');
+    const clampedStore = loadStore();
+    log('weeks-shrink-keeps-course', weekEdited &&
+      clampedStore.settings.weekCount === 1 &&
+      clampedStore.weeks[2]?.[0]?.[0] === weekMarker &&
+      (await viewWeekNumber()) === 1,
+    JSON.stringify({ weekEdited, weekCount: clampedStore.settings.weekCount, hidden: clampedStore.weeks[2]?.[0]?.[0] }));
+    if (!(await saveDraft(`(() => {
+      const weeks = document.getElementById('set-weeks');
+      weeks.value = '${originalWeekCount}';
+    })()`))) throw new Error('无法恢复总周数');
+    if (!(await goToWeek(2))) throw new Error('无法回到第 2 周');
+    log('weeks-restore-shows-course', await js(`
+      document.querySelector('.cell[data-day="0"][data-period="0"]')?.textContent === ${JSON.stringify(weekMarker)}
+    `), await js(`document.querySelector('.cell[data-day="0"][data-period="0"]')?.textContent`));
+    if (loadStore().settings.weekCount !== originalWeekCount) throw new Error('总周数未恢复原值');
+  } catch (error) {
+    errorMain('[E2E-RETAIN] failed:', error);
+    e2eFailures.push(`E2E-RETAIN/exception:${error.message}`);
   }
 }
 

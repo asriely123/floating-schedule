@@ -239,7 +239,8 @@ try {
   Assert-ProcessResult -Label "$runtimeLabel 存储 E2E" -Result $store
   Assert-TestLog -Label "$runtimeLabel 存储 E2E" -LogFile $storeLog -ExpectedPassPatterns @(
     '\[STORE-E2E\]\s+PASS\s+weekend-data-compatibility',
-    '\[STORE-E2E\]\s+PASS\s+normalize-and-backup-recovery'
+    '\[STORE-E2E\]\s+PASS\s+normalize-and-backup-recovery',
+    '\[STORE-E2E\]\s+PASS\s+shrink-keeps-hidden-data'
   )
 
   $shotLog = Join-Path $runRoot 'shot-e2e.log'
@@ -273,6 +274,12 @@ try {
     '\[E2E-LAYOUT\]\s+PASS\s+seven-day-minimum-grid',
     '\[E2E-LAYOUT\]\s+PASS\s+seven-day-scroll-contained',
     '\[E2E-LAYOUT\]\s+PASS\s+seven-day-header-row-aligned',
+    '\[E2E-RETAIN\]\s+PASS\s+periods-shrink-keeps-course',
+    '\[E2E-RETAIN\]\s+PASS\s+periods-shrink-keeps-time',
+    '\[E2E-RETAIN\]\s+PASS\s+periods-shrink-hides-row',
+    '\[E2E-RETAIN\]\s+PASS\s+periods-restore-shows-course',
+    '\[E2E-RETAIN\]\s+PASS\s+weeks-shrink-keeps-course',
+    '\[E2E-RETAIN\]\s+PASS\s+weeks-restore-shows-course',
     '\[E2E-SECURITY\]\s+PASS\s+',
     '\[SHOT\]\s+settingsOpen=true',
     '\[SHOT\]\s+resized to .*"width":46[01].*"height":32[01]'

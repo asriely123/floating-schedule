@@ -18,7 +18,7 @@
 
 1. **按阶段推进**：严格执行 docs\04 的阶段顺序，一次只做一个阶段，不跨阶段堆功能。
 2. **动手前**：功能口径查 01；窗口/数据查 02；UI 查 03。
-3. **阶段收尾**：`npm start` 跑该阶段验收清单（打包相关项在阶段 5 统一验）→ 在开发日志追加一条「完成事项 / 待办事项」并更新待办看板勾选。
+3. **阶段收尾**：`npm test` 跑正式隔离回归门禁（自动使用系统临时数据目录，不动个人课表；已打包产物用 `scripts\verify.ps1 -AppPath` 复验）→ 在开发日志追加一条「完成事项 / 待办事项」并更新待办看板勾选。
 4. **改动规范**：需求、设计若需调整，先改对应文档再改代码，保持文档与实现一致。
 5. **数据**：运行数据是用户自用的 schedule.json（exe 同目录），不要拿测试假数据覆盖；开发时可用默认值骨架。
 
@@ -26,6 +26,7 @@
 
 ```bash
 npm start        # 开发运行（electron .）
+npm test         # 正式隔离回归门禁（系统临时目录，不碰个人课表）
 npm run dist     # 打包 Windows 便携版（产物在 dist\）
 ```
 
@@ -35,7 +36,7 @@ npm run dist     # 打包 Windows 便携版（产物在 dist\）
 src\
 ├─ main.js      # 主进程：窗口、数据读写、开机自启
 ├─ preload.js   # contextBridge 白名单 API
-└─ renderer\    # index.html / style.css / app.js / settings.js（app.js 为课表主体）
+└─ renderer\    # index.html / style.css / app.js（app.js 为课表主体）
 ```
 
 ## 代码规约
