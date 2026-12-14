@@ -1,13 +1,14 @@
 {
   "name": "floating-schedule",
   "productName": "悬浮课表",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "桌面悬浮课程表（自用绿色便携版）",
   "author": "floating-schedule",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win portable --x64",
+    "test:unit": "node --test \"test/unit/*.test.js\"",
     "test": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1"
   },
   "build": {

@@ -27,7 +27,8 @@ function chunk(type, data) {
   return Buffer.concat([len, td, crc]);
 }
 
-function encodePNG(w, h, rgba) {  const stride = w * 4 + 1;
+function encodePNG(w, h, rgba) {
+  const stride = w * 4 + 1;
   const raw = Buffer.alloc(h * stride);
   for (let y = 0; y < h; y++) {
     raw[y * stride] = 0; // filter: none
@@ -110,7 +111,7 @@ function encodeICO(pngBytes, size) {
 const assetsDir = path.join(__dirname, '..', 'assets');
 fs.mkdirSync(assetsDir, { recursive: true });
 fs.writeFileSync(path.join(assetsDir, 'tray.png'), drawIcon(32));
-fs.writeFileSync(path.join(assetsDir, 'icon.png'), drawIcon(256));
 const iconPng = drawIcon(256);
+fs.writeFileSync(path.join(assetsDir, 'icon.png'), iconPng);
 fs.writeFileSync(path.join(assetsDir, 'icon.ico'), encodeICO(iconPng, 256));
 console.log('icons written to assets/ (tray.png / icon.png / icon.ico)');

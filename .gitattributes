@@ -1,0 +1,10 @@
+# 统一仓库换行符与二进制文件标记，消除 Windows 下 LF/CRLF 告警
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.png binary
+*.ico binary
+*.exe binary
+*.asar binary

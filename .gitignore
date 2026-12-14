@@ -2,9 +2,8 @@
 schedule.json
 schedule.bak
 
-# 可再生构建产物与依赖（仅提交可直接使用的便携版 EXE）
-dist/*
-!dist/FloatingSchedule-0.1.0-portable.exe
+# 打包产物与依赖（便携版 exe 改由 GitHub Releases 分发，不纳入 Git 追踪）
+dist/
 dist-stage*/
 dist-copy-*/
 node_modules/
